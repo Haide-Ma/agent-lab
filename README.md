@@ -99,32 +99,53 @@ START ──► agent ──┬──► tools ──┐
 * **联调**：配置好 `.env` 后，可用 `python -m agent.main "..."` 做真机验证；
   真实模型的频繁测试建议单独打 `@pytest.mark.live` 标记，避免 CI 里跑。
 
-## 7. GitHub 接入现状
+## 7. 脚本说明
+
+| 脚本 | 作用 |
+|---|---|
+| `scripts\dev.ps1` | 引导环境：PATH / PYTHONPATH / UTF-8 / 工具缓存目录（需 dot-source：`. .\scripts\dev.ps1`） |
+| `scripts\dev.cmd` | **双击即可**打开一个已配置好的 PowerShell 窗口 |
+| `scripts\github-connect.ps1` | 用 SSH 检测 GitHub 身份并配置 remote |
+| `scripts\github-connect.cmd` | 上面那个的包装器，双击运行，可带 `-Push` |
+
+> **为什么要 `.cmd` 包装**：本机禁止直接执行未签名的 `.ps1`（会报「未对文件进行数字签名」），
+> 但显式传 `-ExecutionPolicy Bypass` 就能正常运行。`.cmd` 里已经带了这个参数。
+>
+> **`.ps1` 必须保存为 UTF-8 with BOM**：Windows PowerShell 5.1 在没有 BOM 时会按 GBK 读文件，
+> 中文会变乱码并破坏语法。用 VS Code 编辑时注意右下角编码保持 `UTF-8 with BOM`。
+
+## 8. GitHub 接入现状
 
 本机到 GitHub 的网络是**部分可达**，实测结论：
 
 | 端点 | 状态 |
 |---|---|
 | `api.github.com:443` | ✅ 正常 |
-| `github.com` 真实 IP（钉 IP 时） | ✅ git 拉取/推送协议可用 |
+| `github.com` 真实 IP（钉 IP 时） | ✅ git 传输协议可用 |
 | `github.com` 域名解析 | ⚠️ 被污染，解析到 `57.155.223.240` 黑洞 IP |
 | `github.com/login/oauth/access_token` | ❌ 持续超时（设备码登录换令牌失败） |
-| `ssh.github.com:22` / `:443` | ✅ 端口开放 |
+| `ssh.github.com:22` / `:443` | ✅ 可用（已实测握手成功） |
+| `github.com:22` | ✅ 可用（已实测握手成功） |
 
-所以 **`gh auth login` 的浏览器设备码流程目前走不通**（换令牌那一步被阻断），
-但 git 传输与 `api.github.com` 是好的 —— 一旦拿到凭据（PAT 或 SSH 密钥），推送即可正常工作。
-
-待办：拿到 GitHub 凭据后执行
+因此本项目**采用 SSH 方式接入**，不用 HTTPS、也不用 `gh auth login` 的设备码流程：
 
 ```powershell
+# 一次性准备（已完成）：
+#   密钥已生成在 .tools\ssh\id_ed25519（无口令，仅存本机且已被 .gitignore 排除）
+#   公钥在 .tools\ssh\id_ed25519_pub.txt
+
+# 你需要做的：
+#   1. 把 id_ed25519_pub.txt 的整行内容加到 https://github.com/settings/ssh/new
+#   2. 在 https://github.com/new 新建空仓库 agent-lab（不要勾 README / .gitignore / license）
+
+# 然后：
 . .\scripts\dev.ps1
-gh auth login              # 或：$env:GH_TOKEN="ghp_xxx"
-gh auth setup-git          # 让 git 复用 gh 的凭据
-git remote add origin https://github.com/<你的账号>/agent-lab.git
-git push -u origin main
+.\scripts\github-connect.cmd -Push
 ```
 
-## 8. 常见问题
+推送成功后即可正常 `git pull` / `git push`，SSH 配置已写入仓库的 `core.sshCommand`。
+
+## 9. 常见问题
 
 **Q：为什么 venv 里没有 `pip`？**
 uv 创建的虚拟环境默认不装 pip，这是刻意的。装依赖用 `uv pip install --python .venv\Scripts\python.exe <包名>`。

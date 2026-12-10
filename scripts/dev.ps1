@@ -1,4 +1,4 @@
-# 开发环境引导脚本（PowerShell）
+﻿# 开发环境引导脚本（PowerShell）
 #
 # 用法（注意前面的点，表示在当前会话里生效）：
 #     . .\scripts\dev.ps1
