@@ -127,23 +127,33 @@ START ──► agent ──┬──► tools ──┐
 | `ssh.github.com:22` / `:443` | ✅ 可用（已实测握手成功） |
 | `github.com:22` | ✅ 可用（已实测握手成功） |
 
-因此本项目**采用 SSH 方式接入**，不用 HTTPS、也不用 `gh auth login` 的设备码流程：
+因此本项目**采用 SSH 方式接入**，不用 HTTPS、也不用 `gh auth login` 的设备码流程。
+
+**接入结果（已完成）**
+
+| 项 | 值 |
+|---|---|
+| GitHub 账号 | `Haide-Ma` |
+| 远程仓库 | <https://github.com/Haide-Ma/agent-lab>（Private） |
+| remote | `git@github.com:Haide-Ma/agent-lab.git` |
+| 传输协议 | SSH（实测推送成功） |
+| 私钥 | `.tools\ssh\id_ed25519`（无口令，仅存本机，已 gitignore） |
+| 公钥 | `.tools\ssh\id_ed25519_pub.txt`（已登记到 GitHub 账号） |
+
+日常操作：
 
 ```powershell
-# 一次性准备（已完成）：
-#   密钥已生成在 .tools\ssh\id_ed25519（无口令，仅存本机且已被 .gitignore 排除）
-#   公钥在 .tools\ssh\id_ed25519_pub.txt
-
-# 你需要做的：
-#   1. 把 id_ed25519_pub.txt 的整行内容加到 https://github.com/settings/ssh/new
-#   2. 在 https://github.com/new 新建空仓库 agent-lab（不要勾 README / .gitignore / license）
-
-# 然后：
 . .\scripts\dev.ps1
-.\scripts\github-connect.cmd -Push
+git add -A
+git commit -m "改动说明"
+git push
 ```
 
-推送成功后即可正常 `git pull` / `git push`，SSH 配置已写入仓库的 `core.sshCommand`。
+> **⚠️ 在 DeepSeek Harness 沙箱里推送会失败**，报错形如
+> `sh.exe: fatal error - couldn't create signal pipe, Win32 error 5`。
+> 这是沙箱禁止辅助进程创建管道导致的，与网络、凭据都无关。
+> **在你自己的 PowerShell 窗口里（用 `scripts\dev.cmd` 打开）git push 完全正常。**
+> 若确实需要我在沙箱里推送，我会临时申请一次放宽权限。
 
 ## 9. 常见问题
 
