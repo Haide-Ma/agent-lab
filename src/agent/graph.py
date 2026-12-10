@@ -45,6 +45,7 @@ def build_graph(
     *,
     settings: Settings | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
+    system_prompt: str | None = None,
 ) -> CompiledStateGraph:
     """组装并编译智能体图。
 
@@ -53,6 +54,7 @@ def build_graph(
         tools: 可用工具；默认使用 ``agent.tools.ALL_TOOLS``。
         settings: 配置对象。
         checkpointer: 会话持久化后端（如 ``MemorySaver``），用于多轮对话。
+        system_prompt: 系统提示词；默认用通用助手提示，中昌智库等专有角色可覆盖。
 
     Returns:
         已编译、可直接 ``invoke`` / ``stream`` 的图。
@@ -60,12 +62,13 @@ def build_graph(
     s = settings or get_settings()
     configure_logging(s.agent_log_level)
 
+    prompt_text = system_prompt or SYSTEM_PROMPT
     model = model or build_chat_model(s)
     tool_list = list(ALL_TOOLS if tools is None else tools)
     model_with_tools = model.bind_tools(tool_list) if tool_list else model
 
     def call_model(state: AgentState) -> dict[str, Any]:
-        messages = [SystemMessage(content=SYSTEM_PROMPT), *state["messages"]]
+        messages = [SystemMessage(content=prompt_text), *state["messages"]]
         response = model_with_tools.invoke(messages)
         return {"messages": [response]}
 
