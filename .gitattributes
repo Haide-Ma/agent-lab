@@ -1,0 +1,14 @@
+# 统一换行符，避免 Windows/macOS 协作时满屏 diff
+* text=auto eol=lf
+
+# Windows 脚本保持 CRLF，双击和记事本才正常
+*.ps1   text eol=crlf
+*.cmd   text eol=crlf
+*.bat   text eol=crlf
+
+# 二进制文件不参与文本转换
+*.png   binary
+*.jpg   binary
+*.gif   binary
+*.zip   binary
+*.exe   binary

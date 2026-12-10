@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agent-lab"
+version = "0.1.0"
+description = "基于 LangGraph + DeepSeek 的智能体开发与测试脚手架"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=1.3",
+    "langchain-core>=1.9",
+    "langchain-openai>=1.8",
+    "python-dotenv>=1.0",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    # Windows 不自带 IANA 时区库，zoneinfo 需要这个包才能解析 Asia/Shanghai 等时区
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.0",
+    "pytest-asyncio>=1.5",
+    "ruff>=0.17",
+]
+
+[project.scripts]
+agent = "agent.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers -p no:cacheprovider"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "live: 需要真实 DeepSeek API Key 与网络的联调测试（默认跳过）",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+# 便携工具链与虚拟环境不是项目代码，必须排除，否则会扫到第三方源码
+exclude = [".tools", ".venv", "build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "N"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["N802"]

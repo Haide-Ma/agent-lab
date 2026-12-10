@@ -1,0 +1,32 @@
+# ---- 项目自身 ----
+.env
+.env.*
+!.env.example
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# ---- 本会话的便携工具链（不入库）----
+.tools/
+!/.tools/download.mjs
+
+# ---- 权限修复报告的备份（不入库）----
+.dsh-acl-recovery/
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+!.vscode/extensions.json
+.idea/
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,139 @@
+# 智能体开发与测试工作区
+
+一个可以直接开工的智能体项目骨架：**LangGraph 图编排 + DeepSeek 模型 + 离线可测的测试体系**。
+全部工具都是免安装便携版，放在 `.tools/` 里，**不需要管理员权限，也不改动系统环境**。
+
+---
+
+## 1. 环境构成（已装好，可直接用）
+
+| 组件 | 版本 | 位置 | 说明 |
+|---|---|---|---|
+| Python | 3.13.18 | `.tools/python/` → `.venv/` | uv 管理的独立解释器 |
+| uv | 0.13.13 | `.tools/uv/uv.exe` | 包管理器（venv 里没有 pip，用 `uv pip` 装依赖） |
+| git | 2.56.1 | `.tools/git/cmd/git.exe` | MinGit 便携版，已通过 SHA256 校验 |
+| gh | 2.106.1 | `.tools/gh/bin/gh.exe` | GitHub CLI 便携版，已通过 SHA256 校验 |
+| langgraph | 1.3.0 | `.venv/` | 图编排框架 |
+| langchain-core | 1.9.3 | `.venv/` | 消息、工具、模型抽象 |
+| langchain-openai | 1.8.8 | `.venv/` | 用 OpenAI 兼容协议接 DeepSeek |
+| pytest / ruff | 9.2.0 / 0.17.6 | `.venv/` | 测试与代码检查 |
+
+## 2. 快速开始
+
+```powershell
+# ① 每开一个新终端，先引导环境（注意开头的点）
+. .\scripts\dev.ps1
+
+# ② 配置密钥：把 .env.example 复制成 .env，填入自己的 DeepSeek Key
+Copy-Item .env.example .env
+notepad .env
+
+# ③ 离线自检（不联网、不花钱）
+python -m agent.main --check
+
+# ④ 跑测试（全部离线，55 个用例）
+pytest -q
+
+# ⑤ 真正对话
+python -m agent.main "帮我算一下 (12+8)*3/2"
+python -m agent.main -i          # 多轮对话
+```
+
+> 申请 DeepSeek Key：<https://platform.deepseek.com/api_keys>
+
+## 3. 目录结构
+
+```
+.
+├── src/agent/
+│   ├── config.py    # 配置：从 .env / 环境变量读取，带校验与脱敏
+│   ├── llm.py       # 模型工厂（DeepSeek 走 OpenAI 兼容协议）
+│   ├── tools.py     # 工具集 + 安全边界（AST 求值、路径越界拦截）
+│   ├── state.py     # 图状态定义
+│   ├── graph.py     # 图组装：agent ↔ tools 循环
+│   └── main.py      # 命令行入口（--check / 单轮 / 多轮 / --json）
+├── tests/
+│   ├── conftest.py       # 测试夹具
+│   ├── test_config.py    # 配置层
+│   ├── test_tools.py     # 工具层（含注入、越界等安全用例）
+│   └── test_graph.py     # 用脚本化假模型驱动整张图，零 API 消耗
+├── scripts/dev.ps1  # 环境引导脚本
+├── .env.example     # 配置模板
+├── pyproject.toml    # 依赖 + pytest + ruff 配置
+└── .tools/          # 便携工具链（已 .gitignore，不入库）
+```
+
+## 4. 智能体是怎么跑的
+
+```
+START ──► agent ──┬──► tools ──┐
+          ▲       │            │
+          └───────┴──► END ◄───┘
+```
+
+* `agent` 节点把「系统提示 + 历史消息」交给模型；模型可以选择**直接回答**或**请求调用工具**。
+* 若模型请求了工具，`tools_condition` 把控制流交给 `tools` 节点执行，结果以 `ToolMessage` 回填，
+  再回到 `agent`。
+* 循环次数由 `AGENT_MAX_ITERATIONS` 限制（映射为 LangGraph 的 `recursion_limit`），
+  防止模型陷入无限调用。
+
+## 5. 现有工具
+
+| 工具 | 作用 | 安全设计 |
+|---|---|---|
+| `get_current_time` | 查指定时区当前时间 | 非法时区返回友好错误 |
+| `calculate` | 四则运算 | **不用 `eval`**，走 AST 白名单；禁用属性访问、下标、字符串、函数调用；限制表达式长度与指数大小 |
+| `text_stats` | 字符/行/词统计 | 纯函数 |
+| `read_project_file` | 读工作区内文件 | `Path.resolve()` 后强制校验在项目根内，拦截 `../` 与绝对路径；限制 512 KB |
+
+### 新增一个工具
+
+在 `src/agent/tools.py` 里加函数并打上 `@tool`，再把它加进文件末尾的 `ALL_TOOLS` 列表即可，
+模型会自动看到它。注意：**docstring 就是模型看到的说明，参数必须带类型注解。**
+
+## 6. 测试策略
+
+* **默认全离线**：`tests/test_graph.py` 用一个按脚本返回消息的假模型（`StubChatModel`）驱动真实图，
+  既覆盖了「模型要工具 → 工具执行 → 模型总结」的完整链路，又不消耗任何 API 额度。
+* **安全用例是重点**：`calculate` 的代码注入、`read_project_file` 的路径穿越都有专门用例。
+* **联调**：配置好 `.env` 后，可用 `python -m agent.main "..."` 做真机验证；
+  真实模型的频繁测试建议单独打 `@pytest.mark.live` 标记，避免 CI 里跑。
+
+## 7. GitHub 接入现状
+
+本机到 GitHub 的网络是**部分可达**，实测结论：
+
+| 端点 | 状态 |
+|---|---|
+| `api.github.com:443` | ✅ 正常 |
+| `github.com` 真实 IP（钉 IP 时） | ✅ git 拉取/推送协议可用 |
+| `github.com` 域名解析 | ⚠️ 被污染，解析到 `57.155.223.240` 黑洞 IP |
+| `github.com/login/oauth/access_token` | ❌ 持续超时（设备码登录换令牌失败） |
+| `ssh.github.com:22` / `:443` | ✅ 端口开放 |
+
+所以 **`gh auth login` 的浏览器设备码流程目前走不通**（换令牌那一步被阻断），
+但 git 传输与 `api.github.com` 是好的 —— 一旦拿到凭据（PAT 或 SSH 密钥），推送即可正常工作。
+
+待办：拿到 GitHub 凭据后执行
+
+```powershell
+. .\scripts\dev.ps1
+gh auth login              # 或：$env:GH_TOKEN="ghp_xxx"
+gh auth setup-git          # 让 git 复用 gh 的凭据
+git remote add origin https://github.com/<你的账号>/agent-lab.git
+git push -u origin main
+```
+
+## 8. 常见问题
+
+**Q：为什么 venv 里没有 `pip`？**
+uv 创建的虚拟环境默认不装 pip，这是刻意的。装依赖用 `uv pip install --python .venv\Scripts\python.exe <包名>`。
+
+**Q：中文输出是乱码？**
+先执行 `. .\scripts\dev.ps1`，它会设置 `PYTHONUTF8=1`。或者手动 `$env:PYTHONUTF8=1`。
+
+**Q：`zoneinfo` 报找不到时区？**
+Windows 不自带 IANA 时区库，已把 `tzdata` 加入依赖；若在新机器上，记得装 `tzdata`。
+
+**Q：`.tools/` 和 `.venv/` 要提交到仓库吗？**
+不要，已经在 `.gitignore` 里排除。换机器时重新跑一遍便携工具下载即可。
