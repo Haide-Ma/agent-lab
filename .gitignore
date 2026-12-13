@@ -30,3 +30,6 @@ htmlcov/
 .idea/
 Thumbs.db
 Desktop.ini
+
+# 对外分发的安装包（体积大，不入库）
+安装包/
