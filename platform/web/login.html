@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="noindex,nofollow">
+  <title>访问验证 · 设计生产智能体平台</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/static/styles.css?v=0.3.1-r3">
+</head>
+<body class="login-body">
+  <main class="login-shell">
+    <section class="login-brand">
+      <div class="login-lockup">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="8" y="6" width="16" height="20" stroke="#f7f1e4" stroke-width="1.4"/>
+            <path d="M8 13H24M8 19H24M13 6V26M19 6V26" stroke="#f7f1e4" stroke-width="1.1" opacity=".8"/>
+            <path d="M4 27L28 5" stroke="#e8b35b" stroke-width="1.4"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <b>设计生产智能体平台</b>
+          <small>DESIGN PRODUCTION AGENT PLATFORM</small>
+        </span>
+      </div>
+      <div class="login-copy">
+        <div class="eyebrow">SECURE ACCESS · TRUSTED LAN / REVERSE PROXY</div>
+        <h1>内网共享模式<br>需要访问口令。</h1>
+        <p>这是设计生产智能体平台的内网共享入口。输入桌面启动器显示的访问口令后，才能进入项目工作台。</p>
+        <ul class="login-points">
+          <li>口令由桌面启动器在本机生成，保存在当前 Windows 用户目录；更换口令后旧登录全部失效。</li>
+          <li>登录状态有效 8 小时。退出登录、更换口令或重启服务后，需要重新输入口令。</li>
+          <li>HTTP 只适合受信任内网。外网必须经公司 VPN 或由 IT 管理的 HTTPS 反向代理访问，不要直接做公网端口映射。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="login-card">
+      <div class="login-page-head">
+        <div class="eyebrow">Access token</div>
+        <h2>访问验证</h2>
+        <p>请输入访问口令以进入工作台。演示身份切换仍然只用于模拟职责分工，不是真实账号登录。</p>
+      </div>
+      <form id="login-form" class="login-form" novalidate>
+        <label for="access-token">访问口令</label>
+        <input id="access-token" name="access_token" type="text" class="masked-token" autocomplete="off"
+               autocapitalize="characters" spellcheck="false" maxlength="64"
+               placeholder="XXXX-XXXX-XXXX-XXXX" required autofocus>
+        <p class="hint">口令不区分大小写，可带或不带连字符。口令由桌面启动器显示。</p>
+        <div id="login-error" class="login-error" role="alert" hidden></div>
+        <button class="btn accent login-submit" id="login-submit" type="submit">进入工作台</button>
+      </form>
+      <div class="login-foot">
+        <span>演示适配器 · 非正式工程文件</span>
+        <span id="login-version"></span>
+      </div>
+      <div class="login-help">
+        <b>忘记口令？</b> 回到运行应用的这台电脑，打开桌面启动器，在“内网共享”模式中查看或更换口令。这个页面不能自行找回口令。
+      </div>
+    </section>
+  </main>
+  <noscript><div class="noscript">访问验证需要启用 JavaScript。</div></noscript>
+  <script src="/static/login.js?v=0.3.1-r3" defer></script>
+</body>
+</html>

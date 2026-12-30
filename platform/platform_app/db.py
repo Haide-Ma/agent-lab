@@ -1,4 +1,4 @@
-"""SQLite schema and seed data for the V0.3.0 local MVP.
+"""SQLite schema and seed data for the V0.3 local MVP.
 
 Only the Python standard library is used. The schema is deliberately small
 and focused on the corrected mainline: kickoff → drawings → quantity → cost
@@ -347,4 +347,3 @@ def init_db(db_path: Path) -> None:
                     )
     finally:
         conn.close()
-

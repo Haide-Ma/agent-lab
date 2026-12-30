@@ -11,6 +11,12 @@ __pycache__/
 .pytest-tmp/
 .pytest-tmp2/
 pytest-cache-files-*/
+
+# local packaging outputs (EXE is distributed from release/ or installed per user)
+build/
+dist/
+release/
+*.spec
 .ruff_cache/
 .coverage
 htmlcov/

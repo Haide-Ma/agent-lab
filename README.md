@@ -3,7 +3,7 @@
 一个可以直接开工的智能体项目骨架：**LangGraph 图编排 + DeepSeek 模型 + 离线可测的测试体系**。
 全部工具都是免安装便携版，放在 `.tools/` 里，**不需要管理员权限，也不改动系统环境**。
 
-> **2026-12-30 · V0.3.0 平台 MVP 已加入**：可运行的本地工作台（总调度主线、人工闸门、效果图分支、版本失效、标准中心）位于 [platform/](platform/README.md)。当前成果由离线演示适配器生成，**不是正式施工图、算量、造价或实施方案**；真实模型/CAD/模板尚未接入。查看 [README](platform/README.md) 和 [验收记录](platform/docs/ACCEPTANCE.md)。
+> **2026-12-30 · V0.3.1 平台桌面版已加入**：可运行的 Windows 桌面应用（桌面启动器、单文件 EXE、本机/内网共享模式、访问口令登录）位于 [platform/](platform/README.md)。总调度主线、人工闸门、效果图分支、版本失效、标准中心保持不变；当前专业成果由离线演示适配器生成，**不是正式施工图、算量、造价或实施方案**。外网必须经公司 VPN 或 HTTPS 反向代理，不能直接映射端口。查看 [README](platform/README.md)、[网络部署说明](platform/docs/NETWORK_DEPLOYMENT.md) 和 [验收记录](platform/docs/ACCEPTANCE.md)。
 
 ---
 

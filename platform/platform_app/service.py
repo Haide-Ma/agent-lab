@@ -1,4 +1,4 @@
-"""Business rules and state machine for the V0.3.0 mainline MVP."""
+"""Business rules and state machine for the V0.3 mainline MVP."""
 
 from __future__ import annotations
 

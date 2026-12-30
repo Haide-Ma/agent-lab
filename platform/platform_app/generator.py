@@ -1,4 +1,4 @@
-"""Offline demo adapters for the V0.3.0 mainline.
+"""Offline demo adapters for the V0.3 mainline.
 
 IMPORTANT
 ---------
@@ -21,9 +21,11 @@ import zipfile
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
+from . import version as _version
+
 
 DEMO_WARNING = (
-    "【演示数据】本成果由 V0.3.0 本地 MVP 的离线演示适配器生成，"
+    f"【演示数据】本成果由 V{_version()} 桌面/内网 MVP 的离线演示适配器生成，"
     "仅用于验证总调度主线、人工闸门、版本与交接；不是正式工程文件。"
     "正式施工图、算量、造价与实施方案须由相应专业人员按正式模板和依据完成并签审。"
 )
@@ -594,7 +596,8 @@ def generate_text(
     lines.append("## 1. 编制说明")
     lines.append("")
     lines.append(
-        "本文件由 V0.3.0 本地 MVP 的文本演示适配器生成，按“施工图 → 工程算量 → 造价 → 文本”的"
+        f"本文件由 V{_version()} 桌面/内网 MVP 的文本演示适配器生成，"
+        "按“施工图 → 工程算量 → 造价 → 文本”的"
         "总调度主线，在各自人工闸门通过后自动取得输入。文本生成前已核对上游批准版本与哈希。"
     )
     if feedback:

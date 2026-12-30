@@ -1,4 +1,4 @@
-/* Design Production Agent Platform — V0.3.0 local workbench (vanilla JS, no build step). */
+/* Design Production Agent Platform — V0.3.1 desktop / LAN workbench (vanilla JS). */
 (function () {
   "use strict";
 
@@ -99,6 +99,10 @@
     return (state.meta.users || []).find((u) => u.id === state.actorId) || state.meta.users[0];
   }
 
+  function identityLabel() {
+    return state.meta.auth_required ? "演示身份" : "当前操作人";
+  }
+
   function badge(status, override) {
     const label = override || STATUS_LABEL[status] || status;
     return `<span class="badge st-${esc(status)}">${esc(label)}</span>`;
@@ -141,6 +145,13 @@
     } else {
       data = await res.text();
     }
+    if (res.status === 401 && data && data.code === "auth_required") {
+      window.location.replace("/login");
+      const authError = new Error("登录已失效，请重新输入访问口令。");
+      authError.code = "auth_required";
+      authError.status = 401;
+      throw authError;
+    }
     if (!res.ok) {
       const error = new Error((data && data.error) || `请求失败（HTTP ${res.status}）`);
       error.code = data && data.code;
@@ -178,6 +189,7 @@
 
   function renderHeader() {
     const users = state.meta.users || [];
+    const authRequired = !!state.meta.auth_required;
     const options = users
       .map((u) => `<option value="${esc(u.id)}" ${u.id === state.actorId ? "selected" : ""}>${esc(u.name)} · ${esc(u.title)}</option>`)
       .join("");
@@ -192,7 +204,7 @@
         </span>
         <span class="brand-text"><b>设计生产智能体平台</b><small>Design Production Agent Platform</small></span>
       </a>
-      <span class="version-tag">V${esc(state.meta.version)} · 本地 MVP</span>
+      <span class="version-tag">V${esc(state.meta.version)} · 桌面版</span>
       <span class="topbar-spacer"></span>
       <nav class="topnav" aria-label="主要导航">
         <a href="#/">项目工作台</a>
@@ -201,8 +213,9 @@
         <a href="#/about">MVP 说明</a>
       </nav>
       <div class="actor-box">
-        <label for="actor-select">当前操作人</label>
-        <select id="actor-select" aria-label="切换当前操作人">${options}</select>
+        <label for="actor-select" title="${authRequired ? "访问口令只验证设备访问；演示身份仍是本地切换，不是真实账号。" : "本地演示身份切换"}">${identityLabel()}</label>
+        <select id="actor-select" aria-label="${authRequired ? "切换演示身份（不是真实账号）" : "切换当前操作人"}">${options}</select>
+        ${authRequired ? '<button class="btn ghost small logout-btn" type="button" id="logout-btn" title="退出当前访问会话">退出登录</button>' : ""}
       </div>
     </div>`;
     const select = header.querySelector("#actor-select");
@@ -210,9 +223,22 @@
       state.actorId = select.value;
       localStorage.setItem(ACTOR_KEY, state.actorId);
       const a = actor();
-      showToast(`当前操作人：${a.name}（${a.title}）`, "success");
+      showToast(`${identityLabel()}：${a.name}（${a.title}）`, "success");
       renderRoute();
     });
+    const logoutBtn = header.querySelector("#logout-btn");
+    if (logoutBtn) {
+      logoutBtn.addEventListener("click", async () => {
+        logoutBtn.disabled = true;
+        try {
+          await api("/api/logout", { method: "POST", body: {}, actor: false });
+        } catch (error) {
+          if (error.code !== "auth_required") showToast(error.message || "退出失败", "error");
+        } finally {
+          window.location.replace("/login");
+        }
+      });
+    }
   }
 
   async function renderRoute() {
@@ -275,7 +301,7 @@
     app.innerHTML = `<div class="wrap"><div class="page">
       <div class="home-intro">
         <div class="home-intro-main">
-          <div class="eyebrow">V${esc(state.meta.version)} · LOCAL WORKBENCH · DEMO ADAPTERS</div>
+          <div class="eyebrow">V${esc(state.meta.version)} · DESKTOP / LAN WORKBENCH · DEMO ADAPTERS</div>
           <h1>从设计方案，到一份按模板交付的完整实施方案。</h1>
           <p>这里是 V0.3 总调度主线的可运行 MVP：先做完整施工图并通过 G-DWG，再做工程算量、造价、文本和打包。效果图从已批准施工图分出，可并行或单独交付。每一步都由真人审核，批准版本才交接到下一步。</p>
           <div class="page-actions">
@@ -299,7 +325,7 @@
         <span>① 新建项目 → ② 切到<code>张工 · 项目负责人</code>确认启动卡 → ③ 审核并通过 G-DWG → ④ 按提示走过 G-QTO、G-COST、G-TEXT、G-RENDER、G-FINAL。</span>
         <span>要测试“施工图不完整”，新建时勾选一个缺项即可看到 G-DWG 阻断；或在终审选择“要求修改”测试下游版本失效。</span>
       </div>
-      <div class="section-title"><h2>项目工作台</h2><span>${projects.length} 个项目 · 当前操作人 ${esc(actor().name)}</span></div>
+      <div class="section-title"><h2>项目工作台</h2><span>${projects.length} 个项目 · ${identityLabel()} ${esc(actor().name)}</span></div>
       <div class="project-grid">${cards}</div>
       <div class="section-title"><h2>公司级业务线（后续入口）</h2><span>ENTRY RESERVED · NOT IMPLEMENTED IN THIS MVP</span></div>
       <div class="future-lines">
@@ -347,7 +373,7 @@
           <h3>项目与启动卡 <span>scope &amp; ownership</span></h3>
           <div class="form-grid">
             <div class="field"><label for="p-name">项目名称 *</label><input id="p-name" name="name" type="text" required value="滨河示范楼（演示）"></div>
-            <div class="field"><label for="p-desc">项目说明</label><input id="p-desc" name="description" type="text" value="V0.3.0 本地 MVP 首轮试点"></div>
+            <div class="field"><label for="p-desc">项目说明</label><input id="p-desc" name="description" type="text" value="V0.3.1 桌面 / 内网首轮试点"></div>
             <div class="field full"><label for="p-scope">工作范围 / 启动卡范围说明</label><textarea id="p-scope" name="scope" rows="2">从冻结设计方案完成施工图、工程算量、造价、文本和成果打包，最终形成按用户模板交付的完整实施方案（演示）。</textarea></div>
             <div class="field full"><label for="p-template">实施方案模板引用 *</label><input id="p-template" name="template_ref" type="text" required value="实施方案模板（待提供）"><span class="hint">章节、字段、版式后续提供；这里记录版本/占位引用，不预写死模板结构。</span></div>
           </div>
@@ -549,7 +575,7 @@
           </div>
         </div>
       </div>
-      <div class="action-foot">审批角色要求：${esc(gateRoleHint(gate.gate_code))}；当前操作人：${esc(actor().name)}（${esc(actor().title)}）。审批会绑定该候选版本 SHA-256；对象变化后旧签批失效。</div>
+      <div class="action-foot">审批角色要求：${esc(gateRoleHint(gate.gate_code))}；${identityLabel()}：${esc(actor().name)}（${esc(actor().title)}）。审批会绑定该候选版本 SHA-256；对象变化后旧签批失效。</div>
     </div>`;
   }
 
@@ -570,7 +596,7 @@
           <button class="btn ${isBlocked ? "teal" : "accent"}" type="button" data-regenerate-step="${esc(step.id)}">${isBlocked ? "演示：补齐缺口并重新送审" : "按意见重新生成候选（新版本）"}</button>
         </div>
       </div>
-      <div class="action-foot">此操作需要对应审核角色：${esc(gateRoleHint(step.gate_code || "G-DWG"))}；当前操作人：${esc(actor().name)}。</div>
+      <div class="action-foot">此操作需要对应审核角色：${esc(gateRoleHint(step.gate_code || "G-DWG"))}；${identityLabel()}：${esc(actor().name)}。</div>
     </div>`;
   }
 
@@ -646,7 +672,7 @@
     if (startAvailable) {
       actionArea = `<div class="action-card start">
         <div class="action-head"><div><span class="kicker">KICKOFF · HUMAN CONFIRMATION</span><h3>启动卡草稿已生成，等待项目负责人确认</h3></div><div class="right">${badge("kickoff_draft")}</div></div>
-        <div class="action-body"><p>确认启动卡即冻结工作范围、模板引用、设计方案和受保护要素，然后由总调度启动 <strong>S1 施工图设计</strong>。当前操作人：<strong>${esc(actor().name)}（${esc(actor().title)}）</strong>；需要角色：项目负责人。</p></div>
+        <div class="action-body"><p>确认启动卡即冻结工作范围、模板引用、设计方案和受保护要素，然后由总调度启动 <strong>S1 施工图设计</strong>。${identityLabel()}：<strong>${esc(actor().name)}（${esc(actor().title)}）</strong>；需要角色：项目负责人。</p></div>
         <div class="check-strip"><b>提示：</b>如果当前不是项目负责人，请在页头切换为“张工 · 项目负责人”。</div>
         <div class="form-row" style="margin-top:12px"><div class="buttons"><button class="btn accent" type="button" data-start-project>确认启动卡并开始主线</button></div></div>
       </div>`;
@@ -667,7 +693,7 @@
         </div>
         <div class="project-head-actions"><button class="btn ghost small" type="button" id="refresh-project">刷新状态</button></div>
       </div>
-      <div class="demo-banner"><b>演示包：</b>当前施工图、算量、造价、文本与效果图由离线演示适配器生成；它们用于验证 V0.3.0 总调度主线、人工闸门、版本与交接，<strong>不是正式工程文件</strong>。真实模板、定额/价格期、CAD 与模型尚未接入。</div>
+      <div class="demo-banner"><b>演示包：</b>当前施工图、算量、造价、文本与效果图由离线演示适配器生成；它们用于验证 V0.3 总调度主线、人工闸门、版本与交接，<strong>不是正式工程文件</strong>。真实模板、定额/价格期、CAD 与模型尚未接入。</div>
       ${renderPipeline(data)}
       ${waitingNote}
       ${delivered}
@@ -799,7 +825,7 @@
           <div class="field"><label for="std-category">类别</label><select id="std-category" name="category">${categories.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
           <div class="field full" style="grid-column:2 / -1"><label for="std-content">内容摘要 / 规则正文（MVP 纯文本）</label><textarea id="std-content" name="content_md" rows="3" placeholder="写清适用范围、规则要点、版本变化…" required></textarea></div>
         </div>
-        <div class="form-actions"><div class="hint">提交后状态为“草案”，不立即生效。当前操作人：${esc(actor().name)}（${esc(actor().title)}）。</div><div class="buttons"><button class="btn primary" type="submit">提交草案</button></div></div>
+        <div class="form-actions"><div class="hint">提交后状态为“草案”，不立即生效。${identityLabel()}：${esc(actor().name)}（${esc(actor().title)}）。</div><div class="buttons"><button class="btn primary" type="submit">提交草案</button></div></div>
       </form>
     </div></div>`;
 
@@ -857,7 +883,7 @@
   // ------------------------------------------------------------------
   function renderAbout() {
     app.innerHTML = `<div class="wrap"><div class="page">
-      <div class="page-head"><div><div class="eyebrow">About this MVP</div><h1>V${esc(state.meta.version)} · 本地可运行版本</h1><p class="lede">这是 V0.3 总调度主线的第一版可运行实现。它把“先完整施工图，再算量、造价、文本、打包”的顺序、人工闸门、效果图分支和版本失效真正做成状态机，但当前专业成果由<strong>离线演示适配器</strong>生成。</p></div><div class="page-actions"><a class="btn primary" href="#/">回到项目工作台</a></div></div>
+      <div class="page-head"><div><div class="eyebrow">About this MVP</div><h1>V${esc(state.meta.version)} · 桌面 / 内网可运行版本</h1><p class="lede">这是 V0.3 总调度主线的可运行实现。它把“先完整施工图，再算量、造价、文本、打包”的顺序、人工闸门、效果图分支和版本失效做成状态机，并增加了桌面启动器与内网访问口令；当前专业成果仍由<strong>离线演示适配器</strong>生成。</p></div><div class="page-actions"><a class="btn primary" href="#/">回到项目工作台</a></div></div>
       <div class="about-grid">
         <section class="about-panel">
           <div class="about-stamp">MVP · DEMO ADAPTERS · NOT PRODUCTION</div>
@@ -871,13 +897,14 @@
             <li>修改/返工产生新候选版本；终审可回退到 S1–S4，上游版本与签批失效后必须重新过门。</li>
             <li>成果版本、下载、manifest/哈希；评审 panel 的演示规则校核记录；操作审计。</li>
             <li>标准中心：草案提交、标准管理员发布、旧发布版自动替代。</li>
+            <li>桌面前台：独立 Windows EXE 和启动器；本机模式只绑定 127.0.0.1、免口令；内网共享强制口令登录，可退出登录、更换口令。</li>
           </ul>
           <h2 style="margin-top:20px">尚未实现 / 明确边界</h2>
           <ul>
             <li><strong>不生成正式施工图/工程量/造价/实施方案。</strong>现有成果是演示数据，不能用于报审、施工、计价或结算。</li>
             <li>未接入 DeepSeek/其他模型、CAD/天正 MCP、Blender、Office/WPS 转换或真实定额/价格库；不调用外部网络。</li>
             <li>没有方案文件上传与解析；新建项目用表单填写方案关键参数。真实模板/正式定额/价格期待你后续提供。</li>
-            <li>单机 SQLite、单进程锁；尚未做多租户/网络并发/备份恢复/生产部署，也未做生产级登录。</li>
+            <li>单机 SQLite、单进程锁；尚未做多租户/高并发/高可用/备份恢复。内网共享只有访问口令，不是独立账号、SSO 或 MFA；不能把端口直接暴露到公网，外网必须经 VPN 或 HTTPS 反向代理。</li>
             <li>操作人是页头切换的<strong>本地演示身份</strong>，不是安全登录；审批角色校验能演示职责分离，但不能当作真实电子签章/身份认证。</li>
             <li>后续业务线（施工资料、标书、水利项目设计、公路项目设计）只保留入口与规划，未实现。</li>
           </ul>
@@ -894,10 +921,11 @@
           </div>
           <h3>当前实现口径</h3>
           <ul>
-            <li>运行时数据库与成果文件在 <code>platform/data/</code>（可用环境变量 <code>PLATFORM_DATA_DIR</code> 改位置），已被 git 忽略。</li>
-            <li>启动：<code>python run.py</code>，默认打开 <code>http://127.0.0.1:8765</code>。</li>
-            <li>测试：<code>python -m pytest -q</code>；详见仓库 <code>platform/README.md</code>。</li>
-            <li>本版是“唯一实现版本”的 MVP 基线；后续真实适配器应替换演示适配器，不绕过 G-DWG、人工闸门和审批哈希约束。</li>
+            <li>EXE 运行时数据库与成果文件在 <code>%LOCALAPPDATA%\\DesignProductionPlatform\\data</code>；源码运行在 <code>platform/data/</code>（可用环境变量 <code>PLATFORM_DATA_DIR</code> 改位置）。</li>
+            <li>启动：桌面快捷方式或 EXE；源码可运行 <code>python desktop.py</code>；<code>python run.py</code> 仍是命令行本机服务。</li>
+            <li>内网共享：启动器选择“内网共享”，其他设备用显示的口令登录；外网经公司 VPN 或 IT 管理的 HTTPS 反向代理。</li>
+            <li>测试：<code>python -m pytest -q</code>；构建 EXE 见 <code>platform/scripts/build_exe.ps1</code>，网络说明见 <code>platform/docs/NETWORK_DEPLOYMENT.md</code>。</li>
+            <li>当前唯一实现版本为 v${esc(state.meta.version)}；后续真实适配器应替换演示适配器，不绕过 G-DWG、人工闸门和审批哈希约束。</li>
           </ul>
         </section>
       </div>
