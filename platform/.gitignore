@@ -1,0 +1,20 @@
+# runtime data (SQLite, generated artifacts, local test databases)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest-tmp/
+.pytest-tmp2/
+pytest-cache-files-*/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# local env
+.env
+.env.local

@@ -1,0 +1,617 @@
+# =====================================================================
+# 设计生产智能体平台 · 总调度主线编排契约 V0.3（框架评审草案）
+# ---------------------------------------------------------------------
+# 当前业务主线（先按建筑实施方案梳理）：
+#   启动卡 + 设计方案
+#     → S1 施工图设计（完整施工图深度）
+#     → G-DWG 施工图完整性校审（人工；专业评审按策略挂载）
+#     → [效果图分支：独立/并行，不阻塞主线]
+#     → S2 工程算量 → G-QTO
+#     → S3 造价     → G-COST
+#     → S4 文本     → G-TEXT
+#     → S5 成果打包 → G-FINAL
+#     → 完整实施方案
+#
+# 这是平台自定义契约草案，不是 DSH 原生 YAML，尚未部署或执行。
+# 硬底线：
+#   - G-DWG 未通过，不创建 S2/S3/S4 任务；不允许“先算着”。
+#   - 下游只读上游已批准版本（版本 ID + SHA-256 + 审批 ID）。
+#   - 人工闸门不可由 Agent 代签；专家评审不能替代人签。
+#   - 上游返工，下游旧批准与旧版本失效，重新计算、重新过门。
+#   - 受保护方案要素不得改；原件只读；不做结算；模板后续提供、版本化管理。
+# =====================================================================
+apiVersion: design-platform/v0.3
+kind: MainlineWorkflow
+
+metadata:
+  id: bld-implementation-mainline
+  version: 0.3.0-review-draft
+  status: review-draft
+  title: 建筑实施方案主线 · 设计方案到完整实施方案
+  domainPack:
+    code: D-BLD
+    version: "0.1.0"
+  notes:
+    - 本文件只定义总调度主线、依赖、分支与人工闸门；不预设你要的实施方案模板章节。
+    - 四个后续业务线（施工资料、标书、水利项目设计、公路项目设计）不在本主线里硬编码。
+    - 专业评审模块 M-REVIEW 的内部流程沿用 V0.2 review.workflow.yaml；本文件只挂接评审策略引用。
+
+spec:
+  entry: validate_start
+
+  trigger:
+    event: implementation_mainline.requested
+    requiredPayload:
+      - projectId
+      - kickoffId
+      - workflowRunId
+      - schemeArtifactVersionId
+      - schemeSha256
+      - templateRef
+      - effectMode
+    requestedByMustBeHuman: true
+    kickoffMustBeConfirmed: true
+    schemeMustBeFrozen: true
+
+  runtime:
+    stateOwner: workbench
+    stateStore: task_queue + core ledgers + module schemas
+    orchestratorCheckpointIsRecoverableCache: true
+    idempotencyKeyPattern: "${projectId}:${workflowRunId}:${taskKey}"
+    maxAttemptsPerTask: 2
+    maxAutoReworkPerStage: 1
+    leaseSeconds: 120
+    heartbeatSeconds: 30
+    defaultTaskTimeoutSeconds: 900
+    humanGateNeverAutoApproves: true
+    humanGateReminderAfterHours: 24
+    humanApprovalBindsSubjectSha256: true
+    allowSkipMainlineStage: false
+    allowDownstreamFromUnapprovedArtifact: false
+    invalidateDownstreamOnUpstreamChange: true
+    neverReadFromChatOrLatestDraftOnly: true
+    createTaskOnlyWhenUpstreamApproved: true
+
+  scope:
+    deliverableBoundary:
+      includes:
+        - implementation_plan
+        - cost_estimate
+      excludes:
+        - settlement
+      finalDeliverable: "完整实施方案，具体模板/章节/字段/格式由用户后续提供"
+    templatePolicy:
+      templateRefRequiredAtStart: true
+      structureTBDByUser: true
+      doNotInventTemplateSections: true
+      templateVersionBinding: true
+      originalTemplateReadOnly: true
+    protectedElements:
+      - site_layout
+      - gate_positions
+      - external_roads
+      - rivers
+      - high_voltage
+    protectedElementsAreImmutable: true
+    schemeIsFrozenBaseline: true
+    drawingDeepensSchemeOnly: true
+    drawingMustReachConstructionDepth: true
+    noSettlement: true
+    originalFilesReadOnly: true
+    sourceFilesCopyOnly: true
+
+  effectBranchPolicy:
+    # 效果图不是主线前置阶段，不阻塞 S2-S4。
+    startsAfter: G-DWG.approved
+    inputSubject: approved_construction_drawings_or_frozen_scene
+    allowedModes:
+      parallel_in_package:
+        mainlineBlocking: false
+        finalPackageWaits: true
+        finalPackageRequiresApproval: true
+      separate_deliverable:
+        mainlineBlocking: false
+        finalPackageWaits: false
+        finalPackageIncludes: false
+        note: "效果图单独交付，不自动并入主线成果包；另有签批。"
+      disabled:
+        mainlineBlocking: false
+        finalPackageWaits: false
+        finalPackageIncludes: false
+        skipRecordRequired: true
+    mainlineBlockingStages: []
+    ifParallelRequiredButNotApproved: "block_final_package_not_silent_drop"
+
+  modelPolicy:
+    defaultTier: deepseek-flash
+    routingRules:
+      - id: complex-planning-or-high-risk-review
+        match:
+          kinds:
+            - agent_task
+          taskTypes:
+            - plan
+            - high_risk_review
+            - final_package_review
+          when: "task.riskLevel == 'high' || task.complexity == 'high'"
+        use: deepseek-pro
+        mandatory: true
+    riskLevelComputedBy: orchestrator
+    agentCannotSelfDeclareRiskOrDowngrade: true
+    allowSilentDowngrade: false
+    unavailableHighRiskBehavior: block
+    optionalBypass:
+      id: kimi-long-doc
+      use: kimi-sidecar
+      enabledByDefault: false
+      authoritative: false
+      requirePerTaskHumanGrant: true
+      allowedDataClasses: []
+      mayBecomeApprovedArtifact: false
+    localFallback:
+      enabledByDefault: false
+      allowedRiskLevels: [low]
+      forbiddenTaskTypes:
+        - construction_drawing_design
+        - quantity_takeoff
+        - cost_estimate
+        - implementation_plan_text
+        - final_package_review
+      requiresExplicitEnablement: true
+      requiresHumanApproval: true
+
+  artifacts:
+    schemeSnapshot:
+      schema: design_scheme.snapshot.v1
+      immutable: true
+    constructionDrawingPackage:
+      schema: construction_drawing_package.v1
+      artifactTypes: [dwg, dxf, pdf, xlsx, json]
+      mustReach: construction_drawing_depth
+    quantityTakeoff:
+      schema: quantity_takeoff.v1
+      artifactTypes: [xlsx, json]
+      mustReference: constructionDrawingPackage
+    costResult:
+      schema: cost_result.v1
+      artifactTypes: [xlsx, json, pdf]
+      mustReference: quantityTakeoff
+    implementationPlanText:
+      schema: implementation_plan_document.v1
+      artifactTypes: [docx, pdf, json]
+      mustReference:
+        - constructionDrawingPackage
+        - quantityTakeoff
+        - costResult
+        - templateRef
+    effectRenderPackage:
+      schema: effect_render_package.v1
+      artifactTypes: [png, jpg, json]
+      mustReference: constructionDrawingPackage
+    finalPackage:
+      schema: final_implementation_package.v1
+      artifactTypes: [zip, pdf, json, xlsx, dwg/dxf]
+      requiresManifestAndHashes: true
+
+  validators:
+    start_and_scheme.v1: "启动卡已确认、设计方案冻结、受保护要素/模板引用/效果图模式可识别；缺失即不启动。"
+    mainline_plan.v1: "A00 计划只能按既定阶段和闸门派单，不得跳过 G-DWG、调换算量/造价/文本顺序或绕过人审。"
+    drawing_depth_complete.v1: "按领域包施工图深度清单核验专业/图纸齐全、可算量、跨专业一致、缺口清晰；未达到施工图深度不得通过。"
+    protected_elements_unchanged.v1: "施工图与冻结设计方案对比，总图布局/门位/外部道路/河道/高压线等受保护要素差异必须为零；差异只报告，不自动修复。"
+    approved_upstream.v1: "下游输入的 artifact_version_id、sha256 与人工审批 ID 必须对应已批准上游版本。"
+    quantity_traceability.v1: "工程量规则/版本清楚；清单项可追溯到已批准施工图；缺项/争议显式列出；未达到可用性不得进入造价。"
+    cost_recalc.v1: "按批准工程量和计价依据复算；量价引用可追溯；误差/缺项/假设显式。"
+    text_source_integrity.v1: "文本只引用批准图纸/量/价与模板；模板版本匹配；无无源数字；占位符/未解决项显式。"
+    final_package_manifest.v1: "包内仅含已批准版本；manifest/哈希/审批 ID/效果图纳入或跳过项完整。"
+    effect_upload_ready.v1: "效果图仅来自 G-DWG 已批准施工图/冻结场景；受保护要素未改；参数/许可/基线校对齐。"
+
+  reviewPanelHooks:
+    # 是否强制调用由标准中心/启动卡策略决定；专家评审不替代人工签审。
+    G-DWG:
+      module: M-REVIEW
+      policyRef: standards/reviewPanels/G-DWG@current
+      required: by_policy
+      replacesHumanSignoff: false
+    G-QTO:
+      module: M-REVIEW
+      policyRef: standards/reviewPanels/G-QTO@current
+      required: by_policy
+      replacesHumanSignoff: false
+    G-COST:
+      module: M-REVIEW
+      policyRef: standards/reviewPanels/G-COST@current
+      required: by_policy
+      replacesHumanSignoff: false
+    G-TEXT:
+      module: M-REVIEW
+      policyRef: standards/reviewPanels/G-TEXT@current
+      required: by_policy
+      replacesHumanSignoff: false
+    G-FINAL:
+      module: M-REVIEW
+      policyRef: standards/reviewPanels/G-FINAL@current
+      required: by_policy
+      replacesHumanSignoff: false
+
+  agents:
+    - id: A00
+      role: 总调度
+      authority: [plan, dispatch, wait_for_gate, rework_routing, escalate]
+      cannot: [produce_professional_artifact, approve_gate, alter_recipe_order]
+    - id: A-PR-DWG
+      role: 施工图设计
+      produces: construction_drawing_package.v1
+      inputPolicy: "only_confirmed_scheme_and_start_card"
+    - id: A-PR-QTO
+      role: 工程算量
+      produces: quantity_takeoff.v1
+      inputPolicy: "only_approved_construction_drawing_package"
+    - id: A-PR-COST
+      role: 造价编制
+      produces: cost_result.v1
+      inputPolicy: "only_approved_quantity_takeoff"
+    - id: A-PR-TEXT
+      role: 文本编制
+      produces: implementation_plan_document.v1
+      inputPolicy: "only_approved_drawings_quantities_cost_and_template"
+    - id: A-PR-RENDER
+      role: 效果图调度
+      produces: effect_render_package.v1
+      inputPolicy: "only_approved_drawings_or_frozen_scene"
+      sideBranchOnly: true
+
+  steps:
+    # ---------------------------------------------------------------
+    # 入口：启动卡 + 设计方案 + 模板引用 + 效果图模式
+    # ---------------------------------------------------------------
+    validate_start:
+      kind: check
+      validator: start_and_scheme.v1
+      routes:
+        pass: plan_mainline
+        fail: return_to_workbench
+
+    plan_mainline:
+      kind: agent_task
+      role: A00
+      taskType: plan
+      outputSchema: mainline_plan.v1
+      inputsFrom:
+        - confirmedKickoff
+        - frozenSchemeSnapshot
+        - mainlineRecipe
+        - templateRef
+        - effectMode
+      next: validate_plan
+
+    validate_plan:
+      kind: check
+      validator: mainline_plan.v1
+      routes:
+        pass: produce_construction_drawings
+        fail: return_to_workbench
+
+    # ---------------------------------------------------------------
+    # S1 施工图设计 —— 必须到完整施工图深度
+    # ---------------------------------------------------------------
+    produce_construction_drawings:
+      kind: agent_task
+      role: A-PR-DWG
+      taskType: construction_drawing_design
+      riskLevel: high
+      outputSchema: construction_drawing_package.v1
+      inputsFrom:
+        - frozenSchemeSnapshot
+        - confirmedKickoff
+        - drawingDepthChecklistRef
+        - templateRef
+      constraints:
+        schemeElementsImmutable: true
+        protectedElementsImmutable: true
+        noFabricatedDetails: true
+        markMissingDrawingOrGap: true
+      next: gate_construction_drawings
+
+    gate_construction_drawings:
+      kind: human_gate
+      gateCode: G-DWG
+      subjectFrom: produce_construction_drawings.output
+      subjectDigest: construction_drawing_package_sha256
+      requiredSignersRef: approvalMatrix.G-DWG
+      preconditions:
+        - kind: validator
+          id: drawing_depth_complete.v1
+        - kind: validator
+          id: protected_elements_unchanged.v1
+        - kind: expert_review
+          policyRef: reviewPanelHooks.G-DWG
+          doesNotReplaceHumanSignoff: true
+      decisions:
+        approve:
+          next: produce_quantities
+          alsoStartIndependentBranch:
+            key: effect_branch
+            entry: start_effect_branch
+            modeFrom: confirmedKickoff.effectMode
+            mainlineBlocking: false
+        changes_requested:
+          next: produce_construction_drawings
+          invalidateDownstream: true
+          invalidateEffectBranch: true
+        reject: return_to_workbench
+      note: "G-DWG 未批准，S2/S3/S4 不创建任务；效果图分支也只能从批准后的施工图出发。"
+
+    # ---------------------------------------------------------------
+    # 效果图分支：从 G-DWG 之后分出；可并行、可单独交付、可禁用
+    # ---------------------------------------------------------------
+    start_effect_branch:
+      kind: switch
+      branch: effect_branch
+      expression: "confirmedKickoff.effectMode"
+      cases:
+        parallel_in_package: produce_effect_renders
+        separate_deliverable: produce_effect_renders
+        disabled: record_effect_skipped
+      default: return_to_workbench
+
+    produce_effect_renders:
+      kind: agent_task
+      role: A-PR-RENDER
+      taskType: effect_render
+      riskLevel: medium
+      outputSchema: effect_render_package.v1
+      branch: effect_branch
+      inputsFrom:
+        - approved_construction_drawing_package
+        - frozen_scene_snapshot
+        - effect_style_brief
+        - protectedElements
+      constraints:
+        approvedSceneOnly: true
+        noGeometryChanges: true
+        recordRenderParametersAndLicenses: true
+      next: gate_effect_renders
+
+    gate_effect_renders:
+      kind: human_gate
+      gateCode: G-RENDER
+      branch: effect_branch
+      subjectFrom: produce_effect_renders.output
+      requiredSignersRef: approvalMatrix.G-RENDER
+      decisions:
+        approve: effect_branch_ready
+        changes_requested: produce_effect_renders
+        reject: effect_branch_rejected
+      note: "G-RENDER 只作用于效果图分支；不能反向修改已批准施工图；不阻塞主线 S2-S4。"
+
+    effect_branch_ready:
+      kind: branch_output
+      branch: effect_branch
+      outcome: effect_approved
+      usageByMode:
+        parallel_in_package: "package_waits_for_this_when_required"
+        separate_deliverable: "separate_delivery_only"
+
+    effect_branch_rejected:
+      kind: branch_output
+      branch: effect_branch
+      outcome: effect_not_approved
+      usageByMode:
+        parallel_in_package: "final_package_blocked_until_resolved_or_mode_changed_by_human"
+        separate_deliverable: "mainline_continues_effect_not_delivered"
+
+    record_effect_skipped:
+      kind: branch_output
+      branch: effect_branch
+      outcome: effect_skipped
+      usageByMode:
+        disabled: "record_skipped_in_final_manifest"
+
+    # ---------------------------------------------------------------
+    # S2 工程算量：只读 G-DWG 已批准施工图
+    # 主线在此继续，不等效果图分支。
+    # ---------------------------------------------------------------
+    produce_quantities:
+      kind: agent_task
+      role: A-PR-QTO
+      taskType: quantity_takeoff
+      riskLevel: high
+      outputSchema: quantity_takeoff.v1
+      inputsFrom:
+        - approved_construction_drawing_package
+        - constructionDrawingApprovalId
+        - quantityCalculationRulesVersion
+      constraints:
+        upstreamMustBeApproved: true
+        doNotTakeoffFromUnapprovedDrawings: true
+        showMissingAndDisputedItems: true
+        noFabricatedQuantities: true
+      next: gate_quantities
+
+    gate_quantities:
+      kind: human_gate
+      gateCode: G-QTO
+      subjectFrom: produce_quantities.output
+      requiredSignersRef: approvalMatrix.G-QTO
+      preconditions:
+        - kind: validator
+          id: approved_upstream.v1
+        - kind: validator
+          id: quantity_traceability.v1
+        - kind: expert_review
+          policyRef: reviewPanelHooks.G-QTO
+          doesNotReplaceHumanSignoff: true
+      decisions:
+        approve: produce_cost
+        changes_requested:
+          next: produce_quantities
+          invalidateDownstream: true
+        reject: return_to_workbench
+
+    # ---------------------------------------------------------------
+    # S3 造价：只读 G-QTO 已批准工程量
+    # ---------------------------------------------------------------
+    produce_cost:
+      kind: agent_task
+      role: A-PR-COST
+      taskType: cost_estimate
+      riskLevel: high
+      outputSchema: cost_result.v1
+      inputsFrom:
+        - approved_quantity_takeoff
+        - quantityApprovalId
+        - pricingBasisVersion
+        - costTemplateRef
+      constraints:
+        upstreamMustBeApproved: true
+        noSettlement: true
+        doNotFabricateQuotaOrPrice: true
+        deterministicRecalculationRequired: true
+        showGapsAndAssumptions: true
+      next: gate_cost
+
+    gate_cost:
+      kind: human_gate
+      gateCode: G-COST
+      subjectFrom: produce_cost.output
+      requiredSignersRef: approvalMatrix.G-COST
+      preconditions:
+        - kind: validator
+          id: approved_upstream.v1
+        - kind: validator
+          id: cost_recalc.v1
+        - kind: expert_review
+          policyRef: reviewPanelHooks.G-COST
+          doesNotReplaceHumanSignoff: true
+      decisions:
+        approve: produce_text
+        changes_requested:
+          next: produce_cost
+          invalidateDownstream: true
+        reject: return_to_workbench
+
+    # ---------------------------------------------------------------
+    # S4 文本：只读已批准图纸/算量/造价 + 用户模板
+    # ---------------------------------------------------------------
+    produce_text:
+      kind: agent_task
+      role: A-PR-TEXT
+      taskType: implementation_plan_text
+      riskLevel: high
+      outputSchema: implementation_plan_document.v1
+      inputsFrom:
+        - approved_construction_drawing_package
+        - approved_quantity_takeoff
+        - approved_cost_result
+        - templateRef
+        - approvalIds
+      constraints:
+        upstreamMustBeApproved: true
+        onlyApprovedSources: true
+        templateStructureTBDByUser: true
+        sourceMappingRequired: true
+        protectOriginalTemplate: true
+        noFabricatedNumbersOrConclusions: true
+      next: gate_text
+
+    gate_text:
+      kind: human_gate
+      gateCode: G-TEXT
+      subjectFrom: produce_text.output
+      requiredSignersRef: approvalMatrix.G-TEXT
+      preconditions:
+        - kind: validator
+          id: approved_upstream.v1
+        - kind: validator
+          id: text_source_integrity.v1
+        - kind: expert_review
+          policyRef: reviewPanelHooks.G-TEXT
+          doesNotReplaceHumanSignoff: true
+      decisions:
+        approve: assemble_final_package
+        changes_requested:
+          next: produce_text
+          invalidateDownstream: true
+        reject: return_to_workbench
+
+    # ---------------------------------------------------------------
+    # S5 打包与终审：只收已批准版本
+    # ---------------------------------------------------------------
+    assemble_final_package:
+      kind: package
+      mode: assemble_candidate
+      fromApproved:
+        - construction_drawing_package
+        - quantity_takeoff
+        - cost_result
+        - implementation_plan_document
+      templateRefFrom: confirmedKickoff.templateRef
+      effectJoin:
+        when: "confirmedKickoff.effectMode == 'parallel_in_package'"
+        waitFor: effect_branch.effect_branch_ready
+        ifNotApproved: "block_not_silently_drop"
+      whenSeparate:
+        excludeEffectFromMainPackage: true
+        recordSeparateDeliveryReferenceIfAvailable: true
+      whenDisabled:
+        recordEffectSkipped: true
+      requireAllMainlineApprovals: true
+      skipRecordRequired: true
+      next: validate_package
+
+    validate_package:
+      kind: check
+      validator: final_package_manifest.v1
+      routes:
+        pass: gate_final_package
+        fail: return_to_workbench
+
+    gate_final_package:
+      kind: human_gate
+      gateCode: G-FINAL
+      subjectFrom: assemble_final_package.output
+      subjectDigest: manifest_sha256
+      requiredSignersRef: approvalMatrix.G-FINAL
+      preconditions:
+        - kind: expert_review
+          policyRef: reviewPanelHooks.G-FINAL
+          doesNotReplaceHumanSignoff: true
+      decisions:
+        approve: publish_final_package
+        changes_requested:
+          routing: human_selected_rework_target
+          allowedTargets:
+            - produce_construction_drawings
+            - produce_quantities
+            - produce_cost
+            - produce_text
+          invalidateDownstream: true
+        reject: return_to_workbench
+      note: "退回上游任一阶段，下游已批准成果和签批失效，需重新过门；效果图问题走 G-RENDER。"
+
+    publish_final_package:
+      kind: package
+      mode: publish_signed
+      requiresHumanGate: G-FINAL
+      requiresDigestMatch: manifest_sha256
+      next: delivered
+
+    delivered:
+      kind: terminal
+      outcome: delivered
+      description: "完整实施方案按模板发布；纳入包的效果图已批准或明确单独/跳过。"
+
+    return_to_workbench:
+      kind: terminal
+      outcome: returned_to_workbench
+      description: "不自动放行；由人在工作台补件、改设计/范围、重新发起或终止。"
+
+# ---------------------------------------------------------------------
+# 实现说明（待 G1 详细设计）：
+# - 专业评审 panel 是否强制、由哪些专家组成，由标准中心/启动卡策略配置；
+#   当前只提供 reviewPanelHooks 引用，不预设每个闸门都要跑完整六专家 panel。
+# - G-DWG 的施工图深度清单与签审角色需由业务提供/确认；AI 出图与人工补图边界未定。
+# - 效果图分支可以与主线并行；其入包等待只发生在 S5，不阻塞 S2-S4。
+# - 上游返工后的下游失效由工作台状态机执行；旧版本保留，但不能继续作为批准输入。
+# - 不创建未定义业务线（施工资料/标书/水利/公路）的任务；它们需要各自业务线契约。
+# ---------------------------------------------------------------------
